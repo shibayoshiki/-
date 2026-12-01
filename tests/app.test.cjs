@@ -524,3 +524,86 @@ test('教員の学習歴・相談対応を削除せず編集し、入力中の�
   assert.equal(await page.locator('#teacher-uni-list .university-entry').count(),1);
   assert.match(await page.locator('#history-list').innerText(),/架空の変更後の専攻/);
 }));
+
+test('A版・B版の管理者一覧は登録済みの名前とIDを表示し、一般アカウントでは取得できない', () => withPage(async page => {
+  for (const [path,width] of [['/',390],['/b.html',1280]]) {
+    await page.setViewportSize({width,height:844});
+    await page.goto(baseUrl + path);
+    await login(page,'A1001');
+    const teacherList = page.getByRole('button',{name:'先生一覧',exact:true});
+    const studentList = page.getByRole('button',{name:'生徒一覧',exact:true});
+    const roster = page.locator('#admin-roster');
+    const table = roster.getByRole('table');
+    const back = roster.getByRole('button',{name:'管理者画面に戻る'});
+    const count = roster.locator('#admin-roster-count');
+    const cells = id => table.getByRole('row').filter({has:page.getByRole('cell',{name:id,exact:true})}).getByRole('cell');
+
+    await teacherList.click();
+    assert.equal(await roster.getByRole('heading').innerText(),'先生一覧');
+    assert.deepEqual(await cells('T1001').allTextContents(),['経済担当A先生（架空）','T1001']);
+    assert.equal(await cells('S1001').count(),0);
+    assert.match(await count.innerText(),/5人/);
+    await back.click();
+
+    await page.fill('#admin-teacher-name','追加の架空先生');
+    await page.click('#admin-create-teacher');
+    await teacherList.click();
+    assert.deepEqual(await cells('T1006').allTextContents(),['追加の架空先生','T1006']);
+    assert.match(await count.innerText(),/6人/);
+    await page.click('#nav-back');
+    assert.equal(await teacherList.isVisible(),true);
+
+    await page.click('#admin-create-student');
+    await studentList.click();
+    assert.equal(await roster.getByRole('heading').innerText(),'生徒一覧');
+    assert.deepEqual(await cells('S1003').allTextContents(),['未登録','S1003']);
+    assert.equal(await cells('T1001').count(),0);
+    assert.match(await count.innerText(),/3人/);
+    assert.deepEqual(await table.getByRole('columnheader').allTextContents(),['名前','ログインID']);
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth),width);
+
+    await page.click('#lang-en');
+    assert.equal(await roster.getByRole('heading').innerText(),'Student list');
+    assert.deepEqual(await cells('S1003').allTextContents(),['Not registered','S1003']);
+    await page.click('#lang-ja');
+    await page.click('#logout');
+    assert.equal(await page.locator('#admin-roster-rows tr').count(),0);
+
+    for (const id of ['T1006','S1003']) {
+      await login(page,id);
+      assert.equal(await teacherList.isVisible(),false);
+      assert.equal(await studentList.isVisible(),false);
+      const access=await page.evaluate(()=>{
+        const original=Storage.prototype.getItem;
+        let reads=0;
+        Storage.prototype.getItem=function(key){reads++;return original.call(this,key)};
+        try{
+          const teachers=getAdminRoster('teacher');
+          const students=getAdminRoster('student');
+          const otherProfile=readStudentProfile('S1002');
+          openAdminRoster('student');
+          return {teachers,students,otherProfile,reads};
+        }finally{Storage.prototype.getItem=original}
+      });
+      assert.deepEqual(access,{teachers:null,students:null,otherProfile:null,reads:0});
+      assert.equal(await roster.isVisible(),false);
+      if(id==='T1006'){
+        await page.fill('#teacher-name','変更後の架空先生');
+        await page.click('#teacher-save');
+      }else{
+        await enterIdentity(page);
+        await page.click('#nav-next');
+      }
+      await page.click('#logout');
+    }
+
+    await login(page,'A1001');
+    await studentList.click();
+    assert.deepEqual(await cells('S1003').allTextContents(),['架空 生徒','S1003']);
+    assert.deepEqual(await cells('S1002').allTextContents(),['未登録','S1002']);
+    await back.click();
+    await teacherList.click();
+    assert.deepEqual(await cells('T1006').allTextContents(),['変更後の架空先生','T1006']);
+    await page.click('#logout');
+  }
+}));

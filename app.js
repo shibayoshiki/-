@@ -60,6 +60,17 @@ const DEMO_STUDENT_GROUPS=[
  {id:'class1b',ja:'高校1年B組（架空）',en:'Grade 10, Class B (fictional)',count:8}
 ];
 const DICT={
+adminTeacherRoster:['先生一覧','Teacher list'],
+adminStudentRoster:['生徒一覧','Student list'],
+adminRosterBack:['管理者画面に戻る','Back to admin'],
+adminRosterName:['名前','Name'],
+adminRosterLocal:['このブラウザーのこの版に保存されたアカウントが表示されます。','Shows accounts saved in this browser for this edition.'],
+adminRosterCount:['登録人数：{count}人','Registered accounts: {count}'],
+adminRosterUnnamed:['未登録','Not registered'],
+adminRosterNameError:['名前を読み込めません','Unable to read name'],
+adminRosterError:['一覧を読み込めませんでした。','Unable to load the list.'],
+adminRosterEmpty:['登録済みのアカウントはありません。','No accounts registered.'],
+
 editEntry:['編集','Edit'],
 saveEntryEdit:['変更を保存','Save changes'],
 cancelEntryEdit:['編集を取り消す','Cancel editing'],
@@ -167,11 +178,16 @@ function showSaveResult(id,saved){
  setStatus(id,saved?t('saved'):t('saveFailed'),!saved);
  return saved;
 }
-function studentKey(){return STUDENT_PREFIX+session.id}
+function studentKey(id=session.id){return STUDENT_PREFIX+id}
+function readStudentProfile(id){
+ const ownProfile=session?.role==='student'&&session.id===id;
+ if(!ownProfile&&session?.role!=='admin')return null;
+ return JSON.parse(localStorage.getItem(studentKey(id))||'null');
+}
 function blankStudent(){return {name:'',grade:'',klass:'',purpose:'',universityIntent:'admissions',uni:{uni:'',fac:'',dep:''},topicIds:[],careerIds:[],freeTopics:'',freeCareers:'',year:academicYear()}}
 function loadStudent(){
  try{
-  const raw=JSON.parse(localStorage.getItem(studentKey())||'null');
+  const raw=readStudentProfile(session.id);
   if(raw&&typeof raw.name==='string'){
    return {...blankStudent(),...raw,uni:{...blankStudent().uni,...(raw.uni||{})},
     topicIds:validTopicIds(raw.topicIds,db),careerIds:Array.isArray(raw.careerIds)?raw.careerIds:[]};
@@ -179,7 +195,7 @@ function loadStudent(){
  }catch(e){}
  return blankStudent();
 }
-let session=null;let student=blankStudent();let active='login',step=1,teacherDraft=null,selectedTime=null,openedSchedule=null,weekOffset=0;
+let session=null;let adminRosterKind=null;let student=blankStudent();let active='login',step=1,teacherDraft=null,selectedTime=null,openedSchedule=null,weekOffset=0;
 const show=(id,on)=>$(id)?.classList.toggle('hide',!on);
 function setStatus(id,s,err=false){const el=$(id);if(!el)return;el.textContent=s||'';el.classList.toggle('error',err)}
 function saveStudent(statusId){
@@ -208,8 +224,18 @@ function node(tag,cls,txt){const el=document.createElement(tag);if(cls)el.classN
 function addBtn(text,fn,cls='btn secondary sm'){const b=node('button',cls,text);b.type='button';b.addEventListener('click',fn);return b}
 function fillStatic(){document.documentElement.lang=lang;document.querySelectorAll('[data-i18n]').forEach(el=>{if(el.id==='brand')return;el.textContent=t(el.dataset.i18n)});const brand=document.querySelector('.brand');brand.firstChild.textContent=t('brand');document.querySelectorAll('[data-placeholder]').forEach(el=>el.placeholder=t(el.dataset.placeholder));$('version-label').textContent='A / v1.0'.replace('A',EDITION);$('lang-ja').classList.toggle('current',lang==='ja');$('lang-en').classList.toggle('current',lang==='en');$('lang-ja').setAttribute('aria-pressed',lang==='ja');$('lang-en').setAttribute('aria-pressed',lang==='en');$('footer').textContent=(lang==='ja'?'非AI・端末内デモ':'Rule-based local-only demo')+' · Edition '+EDITION+' v1.0';$('nav-back').textContent=t('back');$('nav-home').textContent=t('home');}
 function roleText(role){return t(role==='student'?'studentGroup':role==='teacher'?'teacherGroup':'adminGroup')}
-function view(page){if(page!=='login'&&!session)return;active=page;document.querySelectorAll('section.screen').forEach(el=>el.classList.toggle('active',el.id===page));show('session-strip',!!session);show('bottom-nav',!!session&&page!=='login');document.body.classList.toggle('with-nav',!!session&&page!=='login');$('session-label').textContent=session?roleText(session.role)+' / '+session.id+' ('+t('testOnly')+')':'';refreshNav();window.scrollTo(0,0)}
-function refreshNav(){const back=$('nav-back'),next=$('nav-next');back.disabled=active==='home'||active==='login';next.disabled=active==='login'||active==='teacher'||active==='admin'||(active==='student'&&step===4);next.textContent=active==='student'&&step===3?t('searchTeachers'):t('next')}
+function view(page){
+ if(page!=='login'&&!session)return;
+ if(page==='admin-roster'&&(session?.role!=='admin'||!adminRosterKind))return;
+ if(active==='admin-roster'&&page!=='admin-roster'){
+  adminRosterKind=null;
+  $('admin-roster-rows').replaceChildren();
+  $('admin-roster-count').textContent='';
+  setStatus('admin-roster-status','');
+  show('admin-roster-table',false);
+ }
+ active=page;document.querySelectorAll('section.screen').forEach(el=>el.classList.toggle('active',el.id===page));show('session-strip',!!session);show('bottom-nav',!!session&&page!=='login');document.body.classList.toggle('with-nav',!!session&&page!=='login');$('session-label').textContent=session?roleText(session.role)+' / '+session.id+' ('+t('testOnly')+')':'';refreshNav();window.scrollTo(0,0)}
+function refreshNav(){const back=$('nav-back'),next=$('nav-next');back.disabled=active==='home'||active==='login';next.disabled=active==='login'||active==='teacher'||active==='admin'||active==='admin-roster'||(active==='student'&&step===4);next.textContent=active==='student'&&step===3?t('searchTeachers'):t('next')}
 function renderHome(){if(!session)return;const p=session.role;const key=p==='student'?'student':p==='teacher'?'teacher':'admin';$('home-title').textContent=t(key+'Home');$('home-desc').textContent=t(key+'HomeDesc');$('home-open').textContent=t(p==='student'?'startStudent':p==='teacher'?'openTeacher':'openAdmin');$('home-about').textContent=t(p==='student'?'studentAbout':p==='teacher'?'teacherAboutText':'adminAbout');}
 function enterMain(){if(!session)return;db=loadDb();if(session.role==='student'){enterStudent();return}if(session.role==='teacher'){if(!Object.keys(teacherEntryEdits).length)teacherDraft=deep(db.teachers.find(x=>x.id===session.id)||db.teachers[0]);renderTeacher();view('teacher');return}renderAdmin();view('admin')}
 function enterStudent(){openedSchedule=null;selectedTime=null;weekOffset=0;student=loadStudent();if(student.year!==academicYear()){student.grade='';student.klass='';show('new-year-msg',true)}else show('new-year-msg',false);fillStudentIdentity();step=1;renderStep();view('student')}
@@ -681,6 +707,65 @@ function addCatalogItem(){
  fillCategories($('teacher-category'));
  renderCheckboxList('topic','teacher');
 }
+// This is a guard for the demo's read path. Browser storage itself is device-local.
+function getAdminRoster(kind){
+ if(session?.role!=='admin'||!['teacher','student'].includes(kind))return null;
+ const current=readDb();
+ if(kind==='teacher'){
+  return current.teachers.map(({id,name,nameEn})=>({
+   id,name:lang==='en'&&nameEn?nameEn:name
+  }));
+ }
+ return current.studentIds.map(id=>{
+  try{
+   const profile=readStudentProfile(id);
+   return {id,name:typeof profile?.name==='string'?profile.name:''};
+  }catch(e){
+   return {id,name:t('adminRosterNameError')};
+  }
+ });
+}
+
+function renderAdminRoster(){
+ if(session?.role!=='admin'||!adminRosterKind)return;
+ const kind=adminRosterKind;
+ $('admin-roster-title').textContent=t(kind==='teacher'?'adminTeacherRoster':'adminStudentRoster');
+ const body=$('admin-roster-rows'),count=$('admin-roster-count');
+ body.replaceChildren();
+ count.textContent='';
+ show('admin-roster-table',false);
+ setStatus('admin-roster-status','');
+ let rows;
+ try{rows=getAdminRoster(kind)}catch(e){
+  setStatus('admin-roster-status',t('adminRosterError'),true);
+  return;
+ }
+ for(const {id,name} of rows){
+  const row=node('tr');
+  const displayName=typeof name==='string'?name.trim():'';
+  row.append(node('td','',displayName||t('adminRosterUnnamed')),node('td','',id));
+  body.append(row);
+ }
+ count.textContent=t('adminRosterCount').replace('{count}',rows.length);
+ show('admin-roster-table',rows.length>0);
+ if(!rows.length)setStatus('admin-roster-status',t('adminRosterEmpty'));
+}
+
+function openAdminRoster(kind){
+ if(session?.role!=='admin'||!['teacher','student'].includes(kind))return;
+ adminRosterKind=kind;
+ renderAdminRoster();
+ view('admin-roster');
+ $('admin-roster-title').focus({preventScroll:true});
+}
+
+function backToAdmin(){
+ if(session?.role!=='admin')return;
+ const button=adminRosterKind==='teacher'?'admin-teacher-roster':'admin-student-roster';
+ enterMain();
+ $(button).focus({preventScroll:true});
+}
+
 function renderAdmin(){renderStudentGroup();const host=$('admin-deletions');host.replaceChildren();for(const req of db.deletionRequests){const x=[...db.categories,...db.subcategories,...db.customItems].find(s=>s.id===req.itemId);if(!x)continue;const div=node('div','university-entry');div.append(node('strong','',lang==='ja'?x.ja:x.en||x.ja));div.append(node('p','small',req.requester));div.append(addBtn(t('approve'),()=>resolveDeletion(req.id,true)));div.append(document.createTextNode(' '));div.append(addBtn(t('reject'),()=>resolveDeletion(req.id,false),'btn ghost sm'));host.append(div)}if(!host.children.length)host.append(node('p','small',t('emptyList')));$('admin-counts').textContent=`${t('studentGroup')}: ${db.studentIds.length} / ${t('teacherGroup')}: ${db.teachers.length} / ${t('topicTotal')}: ${allTopics().length} / ${t('catalogCategory')}: ${allCategories().length}`}
 function resolveDeletion(requestId,approve){
  let removedTopics=new Set();
@@ -813,6 +898,14 @@ function createAccount(kind){
  setStatus(statusId,t('saved')+' '+id+(isTeacher?' · '+name:''));
  renderAdmin();
 }
-function setLanguage(v){if(active==='teacher'&&teacherDraft){teacherDraft.name=$('teacher-name').value;teacherDraft.nameEn=$('teacher-name-en').value;teacherDraft.intro=$('teacher-about').value;teacherDraft.publicNote=$('teacher-public').value;teacherDraft.freeTopics=$('teacher-free-topics').value;teacherDraft.freeCareers=$('teacher-free-careers').value}if(active==='student'&&step===1){student.name=$('student-name').value;student.grade=$('student-grade').value;student.klass=$('student-class').value}if(active==='student'&&step===2.5){for(const k of ['uni','fac','dep'])student.uni[k]=$('student-uni-'+k+'-undecided').checked?'':$('student-uni-'+k).value}if(v!==lang){lang=v;try{localStorage.setItem(LKEY,v)}catch(e){}}fillStatic();if(session){renderHome();if(active==='student'){fillStudentIdentity();renderStep()}if(active==='teacher')renderTeacher();if(active==='admin')renderAdmin();}else view('login')}
-function initialize(){try{lang=localStorage.getItem(LKEY)==='en'?'en':'ja'}catch(e){}fillStatic();$('lang-ja').onclick=()=>setLanguage('ja');$('lang-en').onclick=()=>setLanguage('en');$('do-login').onclick=()=>login($('login-id').value);$('login-id').onkeydown=e=>{if(e.key==='Enter')login($('login-id').value)};document.querySelectorAll('[data-demo]').forEach(b=>b.onclick=()=>{$('login-id').value=b.dataset.demo;$('login-id').focus()});$('logout').onclick=logout;$('home-open').onclick=enterMain;$('nav-home').onclick=()=>{renderHome();view('home')};$('nav-back').onclick=()=>active==='student'?backStudent():view('home');$('nav-next').onclick=()=>active==='home'?enterMain():active==='student'?nextStudent():null;$('redo-search').onclick=()=>{step=3;renderStep()};$('teams-copy').onclick=async()=>{try{await navigator.clipboard.writeText($('teams-text').value);setStatus('copy-msg',t('copyDone'))}catch(e){$('teams-text').select();try{if(document.execCommand('copy'))setStatus('copy-msg',t('copyDone'));else setStatus('copy-msg',t('copyManual'),true)}catch(e){setStatus('copy-msg',t('copyManual'),true)}}};for(const who of ['student','teacher']){for(const kind of ['topic','career']){const q=$(who+'-'+kind+'-query'),cat=$(who+'-'+(kind==='topic'?'category':'career-cat'));q.oninput=()=>renderCheckboxList(kind,who);cat.onchange=()=>renderCheckboxList(kind,who)} }for(const key of ['topics','careers'])$('student-free-'+key).oninput=e=>{student['free'+(key[0].toUpperCase()+key.slice(1))]=e.target.value;saveStudent('student-search-status')};$('teacher-save').onclick=()=>commitTeacher();$('history-add').onclick=addHistory;$('support-add').onclick=addSupport;for(const kind of Object.keys(teacherEntryForms))$(kind+'-cancel').onclick=()=>cancelTeacherEntryEdit(kind);$('catalog-kind').onchange=renderCatalogAdds;$('catalog-parent').onchange=renderCatalogAdds;$('catalog-add').onclick=addCatalogItem;$('admin-create-teacher').onclick=()=>createAccount('teacher');$('admin-create-student').onclick=()=>createAccount('student');$('admin-student-group').onchange=()=>{setStatus('admin-group-status','');renderStudentGroup()};$('admin-grant-group').onclick=grantStudentGroup;$('admin-copy-group').onclick=copyStudentGroupIds;try{const sid=sessionStorage.getItem(SKEY);if(sid){const role=db.studentIds.includes(sid)?'student':db.teachers.some(x=>x.id===sid)?'teacher':sid==='A1001'?'admin':null;if(role){session={id:sid,role};renderHome();view('home');return}}}catch(e){}view('login')}
+function setLanguage(v){if(active==='teacher'&&teacherDraft){teacherDraft.name=$('teacher-name').value;teacherDraft.nameEn=$('teacher-name-en').value;teacherDraft.intro=$('teacher-about').value;teacherDraft.publicNote=$('teacher-public').value;teacherDraft.freeTopics=$('teacher-free-topics').value;teacherDraft.freeCareers=$('teacher-free-careers').value}if(active==='student'&&step===1){student.name=$('student-name').value;student.grade=$('student-grade').value;student.klass=$('student-class').value}if(active==='student'&&step===2.5){for(const k of ['uni','fac','dep'])student.uni[k]=$('student-uni-'+k+'-undecided').checked?'':$('student-uni-'+k).value}if(v!==lang){lang=v;try{localStorage.setItem(LKEY,v)}catch(e){}}fillStatic();if(session){renderHome();if(active==='student'){fillStudentIdentity();renderStep()}if(active==='teacher')renderTeacher();if(active==='admin')renderAdmin();if(active==='admin-roster')renderAdminRoster();}else view('login')}
+function initialize(){try{lang=localStorage.getItem(LKEY)==='en'?'en':'ja'}catch(e){}fillStatic();$('lang-ja').onclick=()=>setLanguage('ja');$('lang-en').onclick=()=>setLanguage('en');$('do-login').onclick=()=>login($('login-id').value);$('login-id').onkeydown=e=>{if(e.key==='Enter')login($('login-id').value)};document.querySelectorAll('[data-demo]').forEach(b=>b.onclick=()=>{$('login-id').value=b.dataset.demo;$('login-id').focus()});$('logout').onclick=logout;$('home-open').onclick=enterMain;$('nav-home').onclick=()=>{renderHome();view('home')};$('nav-back').onclick=()=>active==='student'?backStudent():active==='admin-roster'?backToAdmin():view('home');$('nav-next').onclick=()=>active==='home'?enterMain():active==='student'?nextStudent():null;$('redo-search').onclick=()=>{step=3;renderStep()};$('teams-copy').onclick=async()=>{try{await navigator.clipboard.writeText($('teams-text').value);setStatus('copy-msg',t('copyDone'))}catch(e){$('teams-text').select();try{if(document.execCommand('copy'))setStatus('copy-msg',t('copyDone'));else setStatus('copy-msg',t('copyManual'),true)}catch(e){setStatus('copy-msg',t('copyManual'),true)}}};for(const who of ['student','teacher']){for(const kind of ['topic','career']){const q=$(who+'-'+kind+'-query'),cat=$(who+'-'+(kind==='topic'?'category':'career-cat'));q.oninput=()=>renderCheckboxList(kind,who);cat.onchange=()=>renderCheckboxList(kind,who)} }for(const key of ['topics','careers'])$('student-free-'+key).oninput=e=>{student['free'+(key[0].toUpperCase()+key.slice(1))]=e.target.value;saveStudent('student-search-status')};$('teacher-save').onclick=()=>commitTeacher();$('history-add').onclick=addHistory;$('support-add').onclick=addSupport;for(const kind of Object.keys(teacherEntryForms))$(kind+'-cancel').onclick=()=>cancelTeacherEntryEdit(kind);$('catalog-kind').onchange=renderCatalogAdds;$('catalog-parent').onchange=renderCatalogAdds;$('catalog-add').onclick=addCatalogItem;$('admin-create-teacher').onclick=()=>createAccount('teacher');$('admin-create-student').onclick=()=>createAccount('student');$('admin-student-group').onchange=()=>{setStatus('admin-group-status','');renderStudentGroup()};$('admin-grant-group').onclick=grantStudentGroup;$('admin-copy-group').onclick=copyStudentGroupIds;
+ $('admin-teacher-roster').onclick=()=>openAdminRoster('teacher');
+ $('admin-student-roster').onclick=()=>openAdminRoster('student');
+ $('admin-roster-back').onclick=backToAdmin;
+ window.addEventListener('storage',event=>{
+  if(active==='admin-roster'&&event.storageArea===localStorage&&
+   (event.key===null||event.key===KEY||event.key.startsWith(STUDENT_PREFIX)))renderAdminRoster();
+ });
+ try{const sid=sessionStorage.getItem(SKEY);if(sid){const role=db.studentIds.includes(sid)?'student':db.teachers.some(x=>x.id===sid)?'teacher':sid==='A1001'?'admin':null;if(role){session={id:sid,role};renderHome();view('home');return}}}catch(e){}view('login')}
 initialize();
